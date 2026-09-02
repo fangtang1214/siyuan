@@ -66,6 +66,12 @@ curl -fsSL https://raw.githubusercontent.com/fangtang1214/huzhanggui/main/update
 
 完成后，超级管理员可在网站的“系统管理 → 系统更新”中直接更新；普通账号不会显示入口，服务端也会拒绝非超级管理员请求。每次更新前会自动创建数据库备份。
 
+如果网页更新遇到 GitHub 连接中断，可在服务器执行下面的恢复命令。它会自动重试下载最新版更新器，然后继续更新：
+
+```bash
+curl -fsSL --retry 5 --retry-all-errors https://raw.githubusercontent.com/fangtang1214/huzhanggui/main/update.sh | sudo bash
+```
+
 从旧版“斯源直播样品管理系统”首次升级时，请直接运行最新版迁移脚本：
 
 ```bash

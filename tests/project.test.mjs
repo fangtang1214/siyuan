@@ -42,6 +42,10 @@ test("系统使用中文名称并提供一键部署文件", async () => {
   assert.match(updateScript, /copy_volume .*huzhanggui_database_data/);
   assert.match(updateScript, /ln -s "\$INSTALL_DIR" "\$LEGACY_DIR"/);
   assert.match(updateScript, /HUZHANGGUI_UPDATE_REEXEC/);
+  assert.match(updateScript, /http\.version=HTTP\/1\.1/);
+  assert.match(updateScript, /protocol\.version=1/);
+  assert.match(updateScript, /for attempt in 1 2 3 4/);
+  assert.match(updateScript, /elif ! git remote get-url origin/);
   assert.match(updateScript, /升级前数据库备份已创建/);
   const installScript = await readFile(new URL("../install.sh", import.meta.url), "utf8");
   assert.match(installScript, /8800 8000 8080 8008/);

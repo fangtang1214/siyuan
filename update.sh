@@ -3,7 +3,8 @@ set -euo pipefail
 
 INSTALL_DIR="/opt/huzhanggui"
 LEGACY_DIR="/opt/siyuan"
-REPO_URL="https://github.com/fangtang1214/huzhanggui.git"
+DEFAULT_REPO_URL="https://github.com/fangtang1214/huzhanggui.git"
+REPO_URL="${HUZHANGGUI_REPO_URL:-$DEFAULT_REPO_URL}"
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "请使用 sudo 运行更新命令。"
@@ -44,8 +45,34 @@ set_env() {
 }
 
 cd "$CURRENT_DIR"
-git remote set-url origin "$REPO_URL"
-git pull --ff-only
+if [ -n "${HUZHANGGUI_REPO_URL:-}" ]; then
+  git remote set-url origin "$REPO_URL"
+elif ! git remote get-url origin >/dev/null 2>&1; then
+  git remote add origin "$DEFAULT_REPO_URL"
+fi
+
+pull_latest() {
+  local attempt
+  local delay
+  for attempt in 1 2 3 4; do
+    if GIT_TERMINAL_PROMPT=0 git \
+      -c credential.helper= \
+      -c http.version=HTTP/1.1 \
+      -c protocol.version=1 \
+      pull --ff-only; then
+      return 0
+    fi
+    if [ "$attempt" -lt 4 ]; then
+      delay=$((attempt * 4))
+      echo "连接代码仓库失败，${delay} 秒后进行第 $((attempt + 1)) 次尝试..."
+      sleep "$delay"
+    fi
+  done
+  echo "连续 4 次无法连接代码仓库，请稍后重试或检查服务器到 GitHub 的网络。"
+  return 1
+}
+
+pull_latest
 if [ "${HUZHANGGUI_UPDATE_REEXEC:-0}" != "1" ]; then
   export HUZHANGGUI_UPDATE_REEXEC=1
   exec bash "$CURRENT_DIR/update.sh"
