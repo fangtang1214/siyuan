@@ -129,6 +129,13 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
       const sql = getDb();
       const [product] = await sql`SELECT sku, name FROM products WHERE id = ${id}`;
       if (!product) return Response.json({ ok: false, message: "商品不存在" }, { status: 404 });
+      const [financial] = await sql`
+        SELECT EXISTS (SELECT 1 FROM sample_cost_batches WHERE product_id = ${id})
+            OR EXISTS (SELECT 1 FROM sample_return_records WHERE product_id = ${id}) AS exists
+      `;
+      if (financial.exists) {
+        return Response.json({ ok: false, message: "该商品已有采样或退样财务记录，只能归档，不能永久删除" }, { status: 409 });
+      }
       await sql.begin(async (tx) => {
         await tx`DELETE FROM sample_movements WHERE sample_id IN (SELECT id FROM samples WHERE product_id = ${id})`;
         await tx`DELETE FROM samples WHERE product_id = ${id}`;

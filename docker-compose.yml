@@ -25,6 +25,14 @@ services:
     volumes:
       - backup_data:/backups
 
+  proof-init:
+    image: alpine:3.22
+    restart: "no"
+    user: "0:0"
+    command: ["sh", "-c", "chown -R 1001:1001 /proofs && chmod 0770 /proofs"]
+    volumes:
+      - proof_data:/proofs
+
   model-init:
     image: alpine:3.22
     restart: "no"
@@ -119,11 +127,14 @@ services:
       TZ: Asia/Shanghai
     volumes:
       - backup_data:/backups
+      - proof_data:/proofs
       - /var/lib/huzhanggui-updater:/updates
     depends_on:
       database:
         condition: service_healthy
       backup-init:
+        condition: service_completed_successfully
+      proof-init:
         condition: service_completed_successfully
       vision:
         condition: service_healthy
@@ -179,6 +190,7 @@ services:
 volumes:
   database_data:
   backup_data:
+  proof_data:
   model_cache:
   caddy_data:
   caddy_config:

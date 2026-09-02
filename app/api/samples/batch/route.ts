@@ -38,6 +38,15 @@ export async function POST(request: Request) {
         return Response.json({ ok: false, message: "具体位置不属于所选部门" }, { status: 400 });
       }
     }
+    if (input.status === "returned") {
+      const [paid] = await sql`
+        SELECT 1
+        FROM sample_cost_items ci JOIN samples s ON s.id = ci.sample_id
+        WHERE ci.sample_id IN ${sql(input.sampleIds)} AND ci.voided_at IS NULL AND s.status <> 'returned'
+        LIMIT 1
+      `;
+      if (paid) return Response.json({ ok: false, message: "付费样品请在“采样成本”页面登记退样和预计退款" }, { status: 409 });
+    }
 
     const outcome = await sql.begin(async (tx) => {
       const samples = await tx`

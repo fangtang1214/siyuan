@@ -2,15 +2,125 @@ import { apiError } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { activeLocationLabel, statusLabel } from "@/lib/constants";
+import { sampleCostChannelLabel } from "@/lib/sample-cost-values";
 import { createXlsx } from "@/lib/xlsx";
 
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url); const type = url.searchParams.get("type") || "samples";
-    const permission = type === "products" ? "products:export" : "samples:export";
+    const permission = ["products", "sample-cost-summary", "sample-cost-ledger"].includes(type) ? "products:export" : "samples:export";
     await requireUser(permission); const sql = getDb();
     let workbook: Uint8Array;
-    if (type === "products") {
+    if (type === "sample-cost-summary") {
+      const rows = await sql`
+        WITH batch_item_totals AS (
+          SELECT cost_batch_id, count(*)::int AS sample_count FROM sample_cost_items WHERE voided_at IS NULL GROUP BY cost_batch_id
+        ), batch_totals AS (
+          SELECT b.product_id, count(*)::int AS batch_count, coalesce(sum(i.sample_count), 0)::int AS paid_sample_count,
+                 coalesce(sum(b.sample_amount), 0)::numeric AS sample_amount,
+                 coalesce(sum(b.purchase_shipping), 0)::numeric AS purchase_shipping,
+                 min(b.sampled_at) AS first_sampled_at, max(b.sampled_at) AS latest_sampled_at
+          FROM sample_cost_batches b
+          LEFT JOIN batch_item_totals i ON i.cost_batch_id = b.id
+          WHERE b.voided_at IS NULL GROUP BY b.product_id
+        ), refund_per_return AS (
+          SELECT f.return_id, coalesce(sum(f.refund_amount), 0)::numeric AS refund_amount,
+                 coalesce(sum(f.shipping_compensation), 0)::numeric AS shipping_compensation
+          FROM sample_refund_records f WHERE f.voided_at IS NULL GROUP BY f.return_id
+        ), return_item_totals AS (
+          SELECT return_id, count(*)::int AS sample_count FROM sample_return_items WHERE voided_at IS NULL GROUP BY return_id
+        ), return_totals AS (
+          SELECT r.product_id, count(*)::int AS return_count, coalesce(sum(i.sample_count), 0)::int AS returned_sample_count,
+                 coalesce(sum(r.return_shipping), 0)::numeric AS return_shipping,
+                 coalesce(sum(coalesce(f.refund_amount, 0)), 0)::numeric AS refund_amount,
+                 coalesce(sum(coalesce(f.shipping_compensation, 0)), 0)::numeric AS shipping_compensation,
+                 coalesce(sum(CASE WHEN r.no_refund OR r.refund_failed THEN 0 ELSE greatest(r.expected_refund - coalesce(f.refund_amount, 0), 0) END), 0)::numeric AS pending_refund
+          FROM sample_return_records r
+          LEFT JOIN return_item_totals i ON i.return_id = r.id
+          LEFT JOIN refund_per_return f ON f.return_id = r.id
+          WHERE r.voided_at IS NULL GROUP BY r.product_id
+        ), totals AS (
+          SELECT coalesce(b.product_id, r.product_id) AS product_id, coalesce(b.batch_count, 0) AS batch_count,
+                 coalesce(b.paid_sample_count, 0) AS paid_sample_count, coalesce(r.return_count, 0) AS return_count,
+                 coalesce(r.returned_sample_count, 0) AS returned_sample_count, coalesce(b.sample_amount, 0) AS sample_amount,
+                 coalesce(b.purchase_shipping, 0) AS purchase_shipping, coalesce(r.return_shipping, 0) AS return_shipping,
+                 coalesce(r.refund_amount, 0) AS refund_amount, coalesce(r.shipping_compensation, 0) AS shipping_compensation,
+                 coalesce(r.pending_refund, 0) AS pending_refund, b.first_sampled_at, b.latest_sampled_at
+          FROM batch_totals b FULL JOIN return_totals r ON r.product_id = b.product_id
+        )
+        SELECT p.sku, p.name, p.store_name, p.archived, t.*,
+               (t.sample_amount + t.purchase_shipping + t.return_shipping)::numeric AS cumulative_outlay,
+               (t.sample_amount + t.purchase_shipping + t.return_shipping - t.refund_amount - t.shipping_compensation)::numeric AS net_cost
+        FROM totals t JOIN products p ON p.id = t.product_id
+        WHERE t.sample_amount <> 0 OR t.purchase_shipping <> 0 OR t.return_shipping <> 0
+           OR t.refund_amount <> 0 OR t.shipping_compensation <> 0 OR t.pending_refund <> 0
+        ORDER BY t.latest_sampled_at DESC NULLS LAST, p.sku
+        LIMIT 50000
+      `;
+      const formatted = rows.map((row) => ({ ...row, archivedText: row.archived ? "已归档" : "当前商品" }));
+      workbook = createXlsx("采样成本商品汇总", [
+        { header: "货号", key: "sku", width: 18 }, { header: "商品名称", key: "name", width: 28 }, { header: "店铺名", key: "storeName", width: 22 }, { header: "商品状态", key: "archivedText", width: 12 },
+        { header: "采样批次", key: "batchCount", width: 12 }, { header: "付费样品件数", key: "paidSampleCount", width: 14 }, { header: "退样次数", key: "returnCount", width: 12 }, { header: "退样件数", key: "returnedSampleCount", width: 12 },
+        { header: "样品金额", key: "sampleAmount", width: 14 }, { header: "采购运费", key: "purchaseShipping", width: 14 }, { header: "退货运费", key: "returnShipping", width: 14 }, { header: "累计支出", key: "cumulativeOutlay", width: 14 },
+        { header: "商品退款", key: "refundAmount", width: 14 }, { header: "运费补偿", key: "shippingCompensation", width: 14 }, { header: "待退款", key: "pendingRefund", width: 14 }, { header: "实际净成本", key: "netCost", width: 14 },
+        { header: "首次采样日期", key: "firstSampledAt", width: 15 }, { header: "最近采样日期", key: "latestSampledAt", width: 15 },
+      ], formatted as unknown as Record<string, unknown>[]);
+    } else if (type === "sample-cost-ledger") {
+      const rows = await sql`
+        WITH refund_per_return AS (
+          SELECT f.return_id, coalesce(sum(f.refund_amount), 0)::numeric AS refund_amount
+          FROM sample_refund_records f WHERE f.voided_at IS NULL GROUP BY f.return_id
+        )
+        SELECT b.sampled_at AS event_date, b.created_at, '采样支出'::text AS record_type,
+               CASE WHEN b.voided_at IS NULL THEN '有效' ELSE '已作废' END AS record_status,
+               p.sku, p.name, p.archived,
+               (SELECT string_agg(s.code, '、' ORDER BY s.code) FROM sample_cost_items i JOIN samples s ON s.id = i.sample_id WHERE i.cost_batch_id = b.id AND i.voided_at IS NULL) AS sample_codes,
+               b.channel, b.custom_channel, b.order_no, b.sample_amount, b.purchase_shipping,
+               0::numeric AS return_shipping, 0::numeric AS expected_refund, 0::numeric AS refund_amount,
+               0::numeric AS shipping_compensation, b.note, u.name AS operator_name,
+               (SELECT count(*)::int FROM sample_cost_proofs proof WHERE proof.cost_batch_id = b.id) AS proof_count,
+               b.void_reason
+        FROM sample_cost_batches b JOIN products p ON p.id = b.product_id LEFT JOIN users u ON u.id = b.created_by
+        UNION ALL
+        SELECT r.returned_at, r.created_at, '退样记录',
+               CASE WHEN r.voided_at IS NOT NULL THEN '已作废' WHEN r.no_refund THEN '无需退款' WHEN r.refund_failed THEN '退款失败'
+                    WHEN coalesce(f.refund_amount, 0) >= r.expected_refund THEN '已到账'
+                    WHEN coalesce(f.refund_amount, 0) > 0 THEN '部分到账' ELSE '待退款' END,
+               p.sku, p.name, p.archived,
+               (SELECT string_agg(s.code, '、' ORDER BY s.code) FROM sample_return_items i JOIN samples s ON s.id = i.sample_id WHERE i.return_id = r.id AND i.voided_at IS NULL),
+               b.channel, b.custom_channel, b.order_no, 0::numeric, 0::numeric, r.return_shipping, r.expected_refund,
+               0::numeric, 0::numeric, r.note, u.name,
+               (SELECT count(*)::int FROM sample_cost_proofs proof WHERE proof.return_id = r.id), r.void_reason
+        FROM sample_return_records r JOIN products p ON p.id = r.product_id
+        LEFT JOIN sample_cost_batches b ON b.id = r.cost_batch_id LEFT JOIN users u ON u.id = r.created_by
+        LEFT JOIN refund_per_return f ON f.return_id = r.id
+        UNION ALL
+        SELECT f.received_at, f.created_at, '退款到账',
+               CASE WHEN f.voided_at IS NOT NULL THEN '已作废' WHEN r.voided_at IS NOT NULL THEN '退样已作废' ELSE '有效' END,
+               p.sku, p.name, p.archived,
+               (SELECT string_agg(s.code, '、' ORDER BY s.code) FROM sample_return_items i JOIN samples s ON s.id = i.sample_id WHERE i.return_id = r.id AND i.voided_at IS NULL),
+               b.channel, b.custom_channel, b.order_no, 0::numeric, 0::numeric, 0::numeric, 0::numeric,
+               f.refund_amount, f.shipping_compensation, f.note, u.name,
+               (SELECT count(*)::int FROM sample_cost_proofs proof WHERE proof.refund_id = f.id), f.void_reason
+        FROM sample_refund_records f JOIN sample_return_records r ON r.id = f.return_id
+        JOIN products p ON p.id = r.product_id LEFT JOIN sample_cost_batches b ON b.id = r.cost_batch_id
+        LEFT JOIN users u ON u.id = f.created_by
+        ORDER BY event_date DESC, created_at DESC
+        LIMIT 50000
+      `;
+      const formatted = rows.map((row) => ({
+        ...row,
+        archivedText: row.archived ? "已归档" : "当前商品",
+        channelText: row.channel ? sampleCostChannelLabel(String(row.channel), row.customChannel ? String(row.customChannel) : undefined) : "免费样品",
+      }));
+      workbook = createXlsx("采样成本收支流水", [
+        { header: "业务日期", key: "eventDate", width: 15 }, { header: "记录类型", key: "recordType", width: 14 }, { header: "记录状态", key: "recordStatus", width: 14 },
+        { header: "货号", key: "sku", width: 18 }, { header: "商品名称", key: "name", width: 28 }, { header: "商品状态", key: "archivedText", width: 12 }, { header: "实物编号", key: "sampleCodes", width: 38 },
+        { header: "采样渠道", key: "channelText", width: 15 }, { header: "订单号", key: "orderNo", width: 22 }, { header: "样品金额", key: "sampleAmount", width: 14 }, { header: "采购运费", key: "purchaseShipping", width: 14 },
+        { header: "退货运费", key: "returnShipping", width: 14 }, { header: "预计退款", key: "expectedRefund", width: 14 }, { header: "商品退款到账", key: "refundAmount", width: 16 }, { header: "运费补偿到账", key: "shippingCompensation", width: 16 },
+        { header: "凭证数量", key: "proofCount", width: 12 }, { header: "登记人", key: "operatorName", width: 14 }, { header: "登记时间", key: "createdAt", width: 21 }, { header: "备注", key: "note", width: 28 }, { header: "作废原因", key: "voidReason", width: 28 },
+      ], formatted as unknown as Record<string, unknown>[]);
+    } else if (type === "products") {
       const rows = await sql`
         SELECT p.sku, p.name, c.name AS category_name, u.name AS business_contact_name, p.store_name, p.price,
                p.product_url,

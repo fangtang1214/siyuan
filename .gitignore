@@ -33,6 +33,7 @@ yarn-error.log*
 !.env.example
 /backups/
 /.local-backups/
+/.local-proofs/
 
 # vercel
 .vercel

@@ -4,6 +4,7 @@ node_modules
 .env
 backups
 .local-backups
+.local-proofs
 npm-debug.log*
 .wrangler
 .vinext

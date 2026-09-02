@@ -7,10 +7,10 @@ const CACHE_TTL = 30_000;
 
 export async function GET() {
   try {
+    await requireUser("dashboard:view");
     if (cacheEntry && Date.now() - cacheEntry.timestamp < CACHE_TTL) {
       return ok(cacheEntry.data);
     }
-    await requireUser("dashboard:view");
     const sql = getDb();
     const [summary] = await sql`
       SELECT
@@ -65,7 +65,32 @@ export async function GET() {
       ORDER BY recent.latest_sample_created_at DESC
       LIMIT 12
     `;
-    const data = { summary, locations, recent, newSampleProducts };
+    const [sampleCostSummary] = await sql`
+      WITH refund_per_return AS (
+        SELECT f.return_id,
+               coalesce(sum(f.refund_amount), 0)::numeric AS refund_amount,
+               coalesce(sum(f.shipping_compensation), 0)::numeric AS shipping_compensation
+        FROM sample_refund_records f
+        JOIN sample_return_records r ON r.id = f.return_id AND r.voided_at IS NULL
+        WHERE f.voided_at IS NULL
+        GROUP BY f.return_id
+      ), sampling AS (
+        SELECT coalesce(sum(sample_amount + purchase_shipping), 0)::numeric AS amount
+        FROM sample_cost_batches WHERE voided_at IS NULL
+      ), returns AS (
+        SELECT coalesce(sum(r.return_shipping), 0)::numeric AS shipping,
+               coalesce(sum(coalesce(f.refund_amount, 0) + coalesce(f.shipping_compensation, 0)), 0)::numeric AS received,
+               coalesce(sum(CASE WHEN r.no_refund OR r.refund_failed THEN 0 ELSE greatest(r.expected_refund - coalesce(f.refund_amount, 0), 0) END), 0)::numeric AS pending
+        FROM sample_return_records r
+        LEFT JOIN refund_per_return f ON f.return_id = r.id
+        WHERE r.voided_at IS NULL
+      )
+      SELECT (sampling.amount + returns.shipping)::numeric AS cumulative_outlay,
+             (sampling.amount + returns.shipping - returns.received)::numeric AS net_cost,
+             returns.pending::numeric AS pending_refund
+      FROM sampling CROSS JOIN returns
+    `;
+    const data = { summary, sampleCostSummary, locations, recent, newSampleProducts };
     cacheEntry = { data, timestamp: Date.now() };
     return ok(data);
   } catch (error) {

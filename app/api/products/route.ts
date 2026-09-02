@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { apiError, created, ok, readJson, requestIp } from "@/lib/api";
+import { apiError, created, ok, requestIp } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
@@ -12,6 +12,8 @@ import { COMMISSION_INPUT_PATTERN, normalizeCommission } from "@/lib/commission"
 import { setCurrentProductApiId } from "@/lib/product-api-ids";
 import { mergeWindowRegistrationCooperation } from "@/lib/window-registration";
 import { SAMPLE_STATUSES } from "@/lib/constants";
+import { createSamplingCostBatch } from "@/lib/sample-cost-db";
+import { arrivalCostSchema, readPayloadAndProofs, removeSavedProofs, requireProofFiles, saveProofFiles } from "@/lib/sample-costs";
 
 const optionalText = z.string().trim().max(1000).optional().nullable();
 const commissionSchema = z.string().trim().max(30).refine(
@@ -39,11 +41,13 @@ const productSchema = z.object({
   windowProductId: z.string().uuid().optional().nullable(),
   apiProductId: z.string().trim().max(100).optional().nullable(),
   requestedSku: z.string().trim().max(8).optional().nullable(),
+  samplingCost: arrivalCostSchema.default({ costType: "free" }),
 }).superRefine((input, context) => {
   if (input.matchDecision === "matched" && !input.matchedProductId) context.addIssue({ code: "custom", path: ["matchedProductId"], message: "请选择确认的同款商品" });
   if (input.submissionMode === "add_samples" && !input.specs.length) context.addIssue({ code: "custom", path: ["specs"], message: "请至少添加一行规格与数量" });
   if (input.submissionMode === "add_samples" && !input.arrivedAt) context.addIssue({ code: "custom", path: ["arrivedAt"], message: "请选择到样日期" });
   if (input.submissionMode === "add_samples" && !input.initialDepartmentId) context.addIssue({ code: "custom", path: ["initialDepartmentId"], message: "请选择初始所在部门" });
+  if (input.submissionMode === "update_only" && input.samplingCost.costType === "paid") context.addIssue({ code: "custom", path: ["samplingCost"], message: "仅更新商品资料时不能登记采样成本" });
 });
 
 function nullable(value: string | null | undefined): string | null { return value === "" || value === undefined ? null : value; }
@@ -101,8 +105,13 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  let savedProofs: Awaited<ReturnType<typeof saveProofFiles>> = [];
   try {
-    const user = await requireUser("products:create"); const input = productSchema.parse(await readJson(request)); const sql = getDb();
+    const user = await requireUser("products:create");
+    const submitted = await readPayloadAndProofs<unknown>(request);
+    const input = productSchema.parse(submitted.payload);
+    requireProofFiles(submitted.files, input.samplingCost.costType === "paid");
+    const sql = getDb();
     const updateOnly = input.submissionMode === "update_only";
     const arrivedAt = input.arrivedAt || null;
     const initialDepartmentId = input.initialDepartmentId || null;
@@ -144,6 +153,7 @@ export async function POST(request: Request) {
     if (effectiveMatchDecision === "failed_continue" && run.status !== "failed") return Response.json({ ok: false, message: "识别状态与登记方式不一致" }, { status: 409 });
     if (!apiMatchedProduct && input.matchDecision === "matched" && !run.candidates?.some((candidate: { id?: string }) => String(candidate.id) === input.matchedProductId)) return Response.json({ ok: false, message: "确认的同款商品不在识别结果中" }, { status: 409 });
 
+    savedProofs = await saveProofFiles(submitted.files);
     const result = await sql.begin(async (tx) => {
       let product; let previousProductData: unknown = null; let mergedProductVersion: number | null = null;
       if (effectiveMatchDecision === "matched") {
@@ -206,13 +216,17 @@ export async function POST(request: Request) {
       }
       if (effectiveMatchDecision === "matched" && !updateOnly) await tx`INSERT INTO product_intake_batches(product_id,match_run_id,user_id,sample_ids,submitted_data,previous_product_data,merged_product_version)
         VALUES(${product.id},${input.matchRunId},${user.id},${tx.json(sampleIds)},${tx.json(input)},${tx.json(previousProductData as never)},${mergedProductVersion})`;
+      const costBatchId = input.samplingCost.costType === "paid" && !updateOnly
+        ? await createSamplingCostBatch(tx, input.samplingCost.details, String(product.id), sampleIds, user.id, savedProofs)
+        : null;
       await tx`UPDATE image_match_runs SET selected_product_id=${effectiveMatchedProductId || null}, decision=${effectiveMatchDecision}, decided_at=now() WHERE id=${input.matchRunId}`;
       await syncProductImageQueue(String(product.id), product.imageUrls as string[], tx);
-      return { id: String(product.id), sku: String(product.sku), name: String(product.name), codes, imageUrls: product.imageUrls as string[], matched: effectiveMatchDecision === "matched", updatedOnly: updateOnly };
+      return { id: String(product.id), sku: String(product.sku), name: String(product.name), codes, imageUrls: product.imageUrls as string[], matched: effectiveMatchDecision === "matched", updatedOnly: updateOnly, costBatchId };
     });
+    savedProofs = [];
     const { matchRunId: _matchRunId, matchDecision: _matchDecision, matchedProductId: _matchedProductId, ...auditInput } = input;
     void _matchRunId; void _matchDecision; void _matchedProductId;
     await writeAudit(user, result.updatedOnly ? "product.match_update" : result.matched ? "product.match_merge" : "product.create", "product", result.id, result.updatedOnly ? `确认同款 ${result.sku}，仅更新商品信息，未新增样品` : result.matched ? `确认同款 ${result.sku}，追加 ${result.codes.length} 件样品` : `登记新商品 ${result.sku}，到样 ${result.codes.length} 件`, auditInput, requestIp(request));
     return result.updatedOnly ? ok(result) : created(result);
-  } catch (error) { return apiError(error); }
+  } catch (error) { await removeSavedProofs(savedProofs); return apiError(error); }
 }

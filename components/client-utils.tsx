@@ -17,7 +17,8 @@ function getCsrfToken() {
 }
 
 export async function apiFetch<T>(url: string, init?: RequestInit & { signal?: AbortSignal }): Promise<T> {
-  const response = await fetch(url, { ...init, headers: { ...(init?.body ? { "content-type": "application/json" } : {}), "x-csrf-token": getCsrfToken(), ...init?.headers } });
+  const jsonBody = init?.body && !(init.body instanceof FormData);
+  const response = await fetch(url, { ...init, headers: { ...(jsonBody ? { "content-type": "application/json" } : {}), "x-csrf-token": getCsrfToken(), ...init?.headers } });
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw new Error(payload?.message || "操作失败，请稍后重试");
   return payload.data as T;

@@ -18,11 +18,13 @@ import { LeagueAccountsView } from "./views/league-accounts-view";
 import { WindowProductsView } from "./views/window-products-view";
 import { RecognitionView } from "./views/recognition-view";
 import { LinkIssuesView } from "./views/link-issues-view";
-import { Boxes, BrainCircuit, ChevronDown, CircleAlert, CircleGauge, ClipboardList, FileSpreadsheet, FolderKanban, History, LayoutGrid, Link2, LogOut, MapPin, Menu, PackagePlus, RefreshCw, ScanLine, Settings2, ShieldCheck, ShoppingBag, Store, Tags, UserCog, UsersRound, Warehouse, X } from "lucide-react";
+import { SampleCostsView } from "./views/sample-costs-view";
+import { Boxes, BrainCircuit, ChevronDown, CircleAlert, CircleGauge, ClipboardList, FileSpreadsheet, FolderKanban, LayoutGrid, LogOut, MapPin, Menu, PackagePlus, ReceiptText, RefreshCw, ScanLine, Settings2, ShieldCheck, ShoppingBag, Store, Tags, UserCog, UsersRound, Warehouse, X } from "lucide-react";
 
 const primaryNav = [
   { href: "/", key: "dashboard", label: "工作台", permission: "dashboard:view", icon: CircleGauge },
   { href: "/products", key: "products", label: "商品档案", permission: "products:view", icon: FolderKanban },
+  { href: "/sample-costs", key: "sample-costs", label: "采样成本", permission: "products:view", icon: ReceiptText },
   { href: "/scan", key: "scan", label: "扫码流转", permission: "samples:view", icon: ScanLine },
   { href: "/link-issues", key: "link-issues", label: "问题处理", permission: "", icon: CircleAlert },
 ];
@@ -64,6 +66,7 @@ function ViewRouter({ path }: { path: string[] }) {
   if (view === "products" && path[1] && path[2] === "edit") return <ProductFormView id={path[1]} />;
   if (view === "products" && path[1]) return <ProductDetailView id={path[1]} />;
   if (view === "products") return <ProductsView />;
+  if (view === "sample-costs") return <SampleCostsView />;
   if (view === "link-issues") return <LinkIssuesView />;
   if (view === "samples" && path[1]) return <SampleDetailView id={path[1]} />;
   if (view === "scan") return <ScannerView />;

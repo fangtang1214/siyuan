@@ -21,7 +21,8 @@ async function findSample(id: string) {
   const rows = await sql`
     SELECT s.*, p.sku, p.name AS product_name, p.store_name, p.product_url, p.image_urls,
            p.price, p.commission, p.supply_chain, d.name AS department_name,
-           l.name AS location_name, c.name AS category_name
+           l.name AS location_name, c.name AS category_name,
+           (SELECT i.cost_batch_id FROM sample_cost_items i WHERE i.sample_id = s.id AND i.voided_at IS NULL LIMIT 1) AS cost_batch_id
     FROM samples s
     JOIN products p ON p.id = s.product_id
     LEFT JOIN departments d ON d.id = s.current_department_id
@@ -86,6 +87,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const sample = await findSample(id);
     if (!sample) return Response.json({ ok: false, message: "样品不存在" }, { status: 404 });
     const sql = getDb();
+    if (input.status === "returned" && sample.status !== "returned" && sample.costBatchId) {
+      return Response.json({ ok: false, message: "付费样品请在“采样成本”页面登记退样和预计退款" }, { status: 409 });
+    }
     if (input.locationId) {
       const location = await sql`SELECT id FROM locations WHERE id = ${input.locationId} AND department_id = ${input.departmentId || null} AND active = true`;
       if (location.length === 0) return Response.json({ ok: false, message: "具体位置不属于所选部门" }, { status: 400 });

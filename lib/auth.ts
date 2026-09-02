@@ -160,7 +160,7 @@ export async function requireUser(permission?: string) {
 export async function requireSuperAdmin() {
   const user = await requireUser();
   if (!user.isSuperAdmin) {
-    throw new AuthError("仅超级管理员可以执行系统更新", 403);
+    throw new AuthError("仅超级管理员可以执行此操作", 403);
   }
   return user;
 }

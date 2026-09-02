@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, Boxes, CircleAlert, CornerDownLeft, PackageCheck, PackagePlus, ScanLine } from "lucide-react";
+import { ArrowRight, Boxes, CircleAlert, CircleDollarSign, CornerDownLeft, PackageCheck, PackagePlus, ReceiptText, ScanLine, WalletCards } from "lucide-react";
 import { statusLabel } from "@/lib/constants";
 import { formatDate, useAppData, useRemote } from "../client-utils";
 import { EmptyState, ErrorState, LoadingState, PageHeader, ProductImage, StatusBadge } from "../ui";
 
 type DashboardData = {
   summary: { totalSamples: number; activeSamples: number; returnedSamples: number; exceptionSamples: number; totalProducts: number };
+  sampleCostSummary: { cumulativeOutlay: string; netCost: string; pendingRefund: string };
   locations: Array<{ id: string; name: string; count: number }>;
   recent: Array<{ id: string; createdAt: string; toStatus: string; remark?: string; code: string; productName: string; sku: string; operatorName?: string; fromDepartmentName?: string; toDepartmentName?: string; toLocationName?: string }>;
   newSampleProducts: Array<{ id: string; sku: string; name: string; imageUrls: string[]; sampleCount24h: number; sampleCount7d: number; latestSampleCreatedAt: string; selectedDepartments?: string }>;
@@ -31,6 +32,11 @@ export function DashboardView() {
       <article className="summary-card"><div><span>在库 / 在用</span><strong>{data.summary.activeSamples}</strong><small>当前有明确位置</small></div><div className="summary-icon icon-green"><PackageCheck size={23} /></div></article>
       <article className="summary-card"><div><span>已退样</span><strong>{data.summary.returnedSamples}</strong><small>完整保留退样记录</small></div><div className="summary-icon icon-blue"><CornerDownLeft size={23} /></div></article>
       <article className="summary-card"><div><span>异常样品</span><strong>{data.summary.exceptionSamples}</strong><small>损坏、丢失或报废</small></div><div className="summary-icon icon-amber"><CircleAlert size={23} /></div></article>
+    </section>
+    <section className="dashboard-cost-strip">
+      <Link href="/sample-costs"><span className="summary-icon icon-blue"><WalletCards size={21} /></span><div><small>样品累计支出</small><b>¥{Number(data.sampleCostSummary.cumulativeOutlay || 0).toFixed(2)}</b></div><ArrowRight size={16} /></Link>
+      <Link href="/sample-costs"><span className="summary-icon icon-green"><ReceiptText size={21} /></span><div><small>实际净成本</small><b>¥{Number(data.sampleCostSummary.netCost || 0).toFixed(2)}</b></div><ArrowRight size={16} /></Link>
+      <Link href="/sample-costs"><span className="summary-icon icon-amber"><CircleDollarSign size={21} /></span><div><small>待退款</small><b>¥{Number(data.sampleCostSummary.pendingRefund || 0).toFixed(2)}</b></div><ArrowRight size={16} /></Link>
     </section>
     <section className="dashboard-grid">
       <article className="panel panel-location"><header className="panel-header"><div><p className="eyebrow">当前位置</p><h2>各部门样品分布</h2></div><Link href="/products">查看全部 <ArrowRight size={15} /></Link></header>
