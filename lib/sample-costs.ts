@@ -30,6 +30,19 @@ export const paidSamplingSchema = z.object({
   }
 });
 
+export const sampleCostBatchUpdateSchema = z.object({
+  sampledAt: z.string().date("请选择采样下单日期"),
+  channel: z.enum(channelValues),
+  customChannel: optionalText(100),
+  orderNo: optionalText(120),
+  purchaseShipping: money,
+  note: optionalText(500),
+}).superRefine((value, context) => {
+  if (value.channel === "other" && !value.customChannel) {
+    context.addIssue({ code: "custom", path: ["customChannel"], message: "请填写其他采样渠道" });
+  }
+});
+
 export const arrivalCostSchema = z.discriminatedUnion("costType", [
   z.object({ costType: z.literal("free") }),
   z.object({ costType: z.literal("paid"), details: paidSamplingSchema }),

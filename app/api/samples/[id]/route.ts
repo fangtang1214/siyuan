@@ -22,12 +22,24 @@ async function findSample(id: string) {
     SELECT s.*, p.sku, p.name AS product_name, p.store_name, p.product_url, p.image_urls,
            p.price, p.commission, p.supply_chain, d.name AS department_name,
            l.name AS location_name, c.name AS category_name,
-           (SELECT i.cost_batch_id FROM sample_cost_items i WHERE i.sample_id = s.id AND i.voided_at IS NULL LIMIT 1) AS cost_batch_id
+           cost_item.cost_batch_id, cost_item.sample_amount AS sample_cost_amount,
+           cost_batch.purchase_shipping AS sample_cost_purchase_shipping,
+           cost_batch.sampled_at AS sample_cost_sampled_at,
+           cost_batch.channel AS sample_cost_channel,
+           cost_batch.custom_channel AS sample_cost_custom_channel
     FROM samples s
     JOIN products p ON p.id = s.product_id
     LEFT JOIN departments d ON d.id = s.current_department_id
     LEFT JOIN locations l ON l.id = s.current_location_id
     LEFT JOIN categories c ON c.id = p.category_id
+    LEFT JOIN LATERAL (
+      SELECT i.cost_batch_id, i.sample_amount
+      FROM sample_cost_items i
+      JOIN sample_cost_batches b ON b.id = i.cost_batch_id AND b.voided_at IS NULL
+      WHERE i.sample_id = s.id AND i.voided_at IS NULL
+      LIMIT 1
+    ) cost_item ON true
+    LEFT JOIN sample_cost_batches cost_batch ON cost_batch.id = cost_item.cost_batch_id
     WHERE (s.id::text = ${id} OR lower(s.code) = ${id.toLowerCase()}
       OR EXISTS (SELECT 1 FROM sample_code_aliases sca WHERE sca.sample_id=s.id AND lower(sca.alias)=${id.toLowerCase()})) AND s.archived = false
     LIMIT 1

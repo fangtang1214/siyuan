@@ -2,22 +2,25 @@ import { apiError, ok, readJson, requestIp } from "@/lib/api";
 import { requireSuperAdmin, requireUser, validateCsrf } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
-import { paidSamplingSchema, voidRecordSchema } from "@/lib/sample-costs";
+import { sampleCostBatchUpdateSchema, voidRecordSchema } from "@/lib/sample-costs";
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     await validateCsrf(request);
     const user = await requireUser("products:edit");
     const { id } = await context.params;
-    const input = paidSamplingSchema.parse(await readJson(request));
+    const input = sampleCostBatchUpdateSchema.parse(await readJson(request));
     const sql = getDb();
     const [before] = await sql`SELECT * FROM sample_cost_batches WHERE id = ${id} AND voided_at IS NULL`;
     if (!before) return Response.json({ ok: false, message: "采样记录不存在或已作废" }, { status: 404 });
+    if (Number(before.sampleAmount) + input.purchaseShipping <= 0) {
+      return Response.json({ ok: false, message: "该批次至少要保留样品金额或采购运费中的一项支出" }, { status: 400 });
+    }
     const [updated] = await sql`
       UPDATE sample_cost_batches SET
         sampled_at = ${input.sampledAt}, channel = ${input.channel},
         custom_channel = ${input.customChannel || null}, order_no = ${input.orderNo || null},
-        sample_amount = ${input.sampleAmount}, purchase_shipping = ${input.purchaseShipping},
+        purchase_shipping = ${input.purchaseShipping},
         note = ${input.note || null}, updated_at = now()
       WHERE id = ${id} AND voided_at IS NULL RETURNING id
     `;

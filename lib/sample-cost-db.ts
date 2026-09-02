@@ -3,6 +3,16 @@ import type { PaidSamplingInput, SavedProof } from "./sample-costs";
 
 type TransactionSql = postgres.TransactionSql<Record<string, unknown>>;
 
+export function allocateSampleAmounts(totalAmount: number, itemCount: number) {
+  if (!Number.isFinite(totalAmount) || totalAmount < 0) throw new Error("样品金额不能小于 0");
+  if (!Number.isInteger(itemCount) || itemCount < 1) throw new Error("样品数量必须大于 0");
+  const totalCents = Math.round(totalAmount * 100);
+  const baseCents = Math.floor(totalCents / itemCount);
+  return Array.from({ length: itemCount }, (_, index) => (
+    index === itemCount - 1 ? totalCents - baseCents * (itemCount - 1) : baseCents
+  ) / 100);
+}
+
 export async function insertProofRows(
   tx: TransactionSql,
   proofs: SavedProof[],
@@ -41,10 +51,10 @@ export async function createSamplingCostBatch(
       ${input.note || null}, ${userId}
     ) RETURNING id
   `;
-  for (const sampleId of sampleIds) {
-    await tx`INSERT INTO sample_cost_items(cost_batch_id, sample_id) VALUES(${batch.id}, ${sampleId})`;
+  const itemAmounts = allocateSampleAmounts(input.sampleAmount, sampleIds.length);
+  for (const [index, sampleId] of sampleIds.entries()) {
+    await tx`INSERT INTO sample_cost_items(cost_batch_id, sample_id, sample_amount) VALUES(${batch.id}, ${sampleId}, ${itemAmounts[index]})`;
   }
   await insertProofRows(tx, proofs, { costBatchId: String(batch.id) }, userId);
   return String(batch.id);
 }
-

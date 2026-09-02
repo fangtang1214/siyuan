@@ -44,6 +44,27 @@ export function BackfillCostDialog({ productId, samples, onClose, onDone }: { pr
   return <Modal title="补录历史采样成本" onClose={onClose} wide><form className="modal-form" onSubmit={submit}><Field label="关联实物样品" required hint="同一件样品只能关联一个有效采样批次。"><div className="sample-check-list">{samples.filter((sample) => !sample.hasActiveReturn).map((sample) => <label key={sample.id} className={selected.includes(sample.id) ? "selected" : ""}><input type="checkbox" checked={selected.includes(sample.id)} onChange={() => setSelected((items) => items.includes(sample.id) ? items.filter((id) => id !== sample.id) : [...items, sample.id])} /><span><b>{sample.code}</b><small>{sample.spec || "未填写规格"} · {sample.status === "returned" ? "已退样" : "当前可关联"}</small></span></label>)}</div></Field><SamplingCostFields value={cost} onChange={setCost} proofs={proofs} onProofsChange={setProofs} paidOnly /><div className="modal-actions"><button type="button" className="button button-ghost" disabled={saving} onClick={onClose}>取消</button><button className="button button-primary" disabled={saving}>{saving ? "正在保存…" : "确认补录"}</button></div></form></Modal>;
 }
 
+export function SampleAmountDialog({ sample, onClose, onDone }: { sample: Pick<CostSample, "id" | "code" | "sampleAmount">; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [sampleAmount, setSampleAmount] = useState(String(sample.sampleAmount ?? "0.00"));
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      await apiFetch(`/api/samples/${sample.id}/cost`, {
+        method: "PATCH",
+        body: JSON.stringify({ sampleAmount: Number(sampleAmount), reason }),
+      });
+      toast("单件样品金额已修改");
+      onDone();
+    } catch (error) { toast(error instanceof Error ? error.message : "修改失败", "error"); }
+    finally { setSaving(false); }
+  }
+  return <Modal title={`修改 ${sample.code} 的样品成本`} onClose={onClose}><form className="modal-form" onSubmit={submit}><div className="single-cost-context"><CircleDollarSign size={22} /><div><b>只修改当前这一件样品</b><span>同批其他样品金额不会改变，本批样品金额合计会自动重新计算；继续沿用原采样凭证。</span></div></div><Field label="单件样品金额" required><div className="input-prefix"><span>¥</span><input type="number" min="0" max="99999999" step="0.01" required value={sampleAmount} onChange={(event) => setSampleAmount(event.target.value)} /></div></Field><Field label="修改原因" required hint="原因和修改前后金额会记录在操作日志中。"><textarea rows={3} required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="例如：该件样品实际价格与批次平均金额不同" /></Field><div className="modal-actions"><button type="button" className="button button-ghost" disabled={saving} onClick={onClose}>取消</button><button className="button button-primary" disabled={saving || !reason.trim()}>{saving ? "正在保存…" : "保存修改"}</button></div></form></Modal>;
+}
+
 export function ReturnDialog({ productId, costBatchId, samples, onClose, onDone }: { productId: string; costBatchId?: string; samples: CostSample[]; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const [selected, setSelected] = useState<string[]>(samples.length === 1 ? [samples[0].id] : []);
@@ -112,7 +133,7 @@ export function EditFinancialDialog({ target, onClose, onDone }: { target: EditT
   async function submit(event: FormEvent) {
     event.preventDefault(); setSaving(true);
     try {
-      if (target.kind === "cost") await apiFetch(`/api/sample-costs/${target.row.id}`, { method: "PATCH", body: JSON.stringify({ sampledAt: form.date, channel: form.channel, customChannel: form.channel === "other" ? form.customChannel : null, orderNo: form.orderNo || null, sampleAmount: Number(form.first || 0), purchaseShipping: Number(form.second || 0), note: form.note || null }) });
+      if (target.kind === "cost") await apiFetch(`/api/sample-costs/${target.row.id}`, { method: "PATCH", body: JSON.stringify({ sampledAt: form.date, channel: form.channel, customChannel: form.channel === "other" ? form.customChannel : null, orderNo: form.orderNo || null, purchaseShipping: Number(form.second || 0), note: form.note || null }) });
       if (target.kind === "return") {
         const payload = { returnedAt: form.date, returnShipping: Number(form.first || 0), expectedRefund: form.noRefund ? 0 : Number(form.second || 0), noRefund: form.noRefund, refundFailed: form.refundFailed, note: form.note || null };
         await apiFetch(`/api/sample-returns/${target.row.id}`, { method: "PATCH", body: proofs.length ? proofFormData(payload, proofs) : JSON.stringify(payload) });
@@ -124,7 +145,7 @@ export function EditFinancialDialog({ target, onClose, onDone }: { target: EditT
   }
   const title = target.kind === "cost" ? "修改采样成本" : target.kind === "return" ? "修改退样记录" : "修改退款到账";
   return <Modal title={title} onClose={onClose}><form className="modal-form" onSubmit={submit}><div className="form-grid"><Field label={target.kind === "cost" ? "采样日期" : target.kind === "return" ? "退样日期" : "到账日期"} required><input type="date" required value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} /></Field>{target.kind === "cost" && <><Field label="采样渠道" required><select value={form.channel} onChange={(event) => setForm({ ...form, channel: event.target.value })}>{SAMPLE_COST_CHANNELS.map((channel) => <option key={channel.value} value={channel.value}>{channel.label}</option>)}</select></Field>{form.channel === "other" && <Field label="其他渠道" required><input required value={form.customChannel} onChange={(event) => setForm({ ...form, customChannel: event.target.value })} /></Field>}<Field label="渠道订单号"><input value={form.orderNo} onChange={(event) => setForm({ ...form, orderNo: event.target.value })} /></Field></>}
-      <Field label={target.kind === "cost" ? "样品总金额" : target.kind === "return" ? "退货运费" : "商品退款"}><div className="input-prefix"><span>¥</span><input type="number" min="0" step="0.01" value={form.first} onChange={(event) => setForm({ ...form, first: event.target.value })} /></div></Field>
+      <Field label={target.kind === "cost" ? "单件金额合计" : target.kind === "return" ? "退货运费" : "商品退款"} hint={target.kind === "cost" ? "请在下方实物编号旁逐件修改" : undefined}><div className="input-prefix"><span>¥</span><input type="number" min="0" step="0.01" disabled={target.kind === "cost"} value={form.first} onChange={(event) => setForm({ ...form, first: event.target.value })} /></div></Field>
       {target.kind === "return" && <Field label="退款处理" className="field-full"><div className="edit-refund-flags"><label className="inline-checkbox"><input type="checkbox" disabled={target.row.refunds.some((refund) => !refund.voidedAt)} checked={form.noRefund} onChange={(event) => setForm({ ...form, noRefund: event.target.checked, refundFailed: false, second: event.target.checked ? "0" : form.second })} />无需退款</label>{!form.noRefund && <label className="inline-checkbox"><input type="checkbox" checked={form.refundFailed} onChange={(event) => setForm({ ...form, refundFailed: event.target.checked })} />退款失败，停止计入待退款</label>}</div></Field>}
       <Field label={target.kind === "cost" ? "采购运费" : target.kind === "return" ? "预计退款" : "运费补偿"}><div className="input-prefix"><span>¥</span><input type="number" min="0" step="0.01" disabled={target.kind === "return" && form.noRefund} value={form.second} onChange={(event) => setForm({ ...form, second: event.target.value })} /></div></Field>
       <Field label="备注" className="field-full"><textarea rows={3} maxLength={500} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} /></Field></div>{target.kind === "return" && Number(form.first || 0) > 0 && target.row.proofs.length === 0 && <ProofInput files={proofs} onChange={setProofs} required />}<div className="modal-actions"><button type="button" className="button button-ghost" disabled={saving} onClick={onClose}>取消</button><button className="button button-primary" disabled={saving}>{saving ? "正在保存…" : "保存修改"}</button></div></form></Modal>;

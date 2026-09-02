@@ -591,6 +591,12 @@ select { cursor: pointer; }
 .sample-identity-copy dl { margin: 17px 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 11px; }
 .sample-identity-copy dt { color: var(--muted); font-size: 11px; }
 .sample-identity-copy dd { margin: 2px 0 0; }
+.sample-cost-card { margin-bottom: 15px; padding: 16px 20px; display: flex; align-items: center; gap: 13px; }
+.sample-cost-icon { width: 43px; height: 43px; flex: 0 0 43px; display: grid; place-items: center; border-radius: 11px; color: var(--green-dark); background: var(--green-pale); }
+.sample-cost-card > div:nth-child(2) { min-width: 0; flex: 1; }
+.sample-cost-card h2 { margin: 2px 0 4px; font-size: 17px; }
+.sample-cost-card p:last-child { margin: 0; color: var(--muted); font-size: 11px; }
+.sample-cost-actions { display: flex; align-items: center; gap: 11px; }
 .barcode-card { padding: 22px; text-align: center; }
 .barcode-card h2 { margin: 0; }
 .barcode-card img { width: 100%; max-width: 270px; margin: 14px auto; display: block; }
@@ -1054,9 +1060,9 @@ select { cursor: pointer; }
 .sample-check-list input { width: auto; min-height: auto; accent-color: var(--green); }
 .sample-check-list b, .sample-check-list small { display: block; }
 .sample-check-list small { margin-top: 1px; color: var(--muted); }
-.refund-context { padding: 12px; display: flex; align-items: center; gap: 10px; border-radius: 10px; color: var(--green-dark); background: var(--green-pale); }
-.refund-context b, .refund-context span { display: block; }
-.refund-context span { margin-top: 2px; font-size: 11px; }
+.refund-context, .single-cost-context { padding: 12px; display: flex; align-items: center; gap: 10px; border-radius: 10px; color: var(--green-dark); background: var(--green-pale); }
+.refund-context b, .refund-context span, .single-cost-context b, .single-cost-context span { display: block; }
+.refund-context span, .single-cost-context span { margin-top: 2px; font-size: 11px; }
 .edit-refund-flags { display: flex; flex-wrap: wrap; gap: 13px; }
 
 .cost-summary-grid { margin-bottom: 15px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px; }
@@ -1096,6 +1102,14 @@ select { cursor: pointer; }
 .cost-batch-amount small { color: var(--muted); }
 .cost-batch-amount b { margin-top: 2px; color: var(--green-dark); font-size: 18px; }
 .cost-breakdown { margin: 11px 0; padding: 9px 11px; display: flex; flex-wrap: wrap; gap: 5px 16px; border-radius: 8px; background: #f5f6f2; color: var(--ink-soft); font-size: 11px; }
+.cost-sample-list { margin: -3px 0 11px; display: grid; gap: 5px; }
+.cost-sample-list > div { min-width: 0; padding: 7px 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; border: 1px solid var(--line-soft); border-radius: 8px; }
+.cost-sample-list > div > span { min-width: 0; }
+.cost-sample-list a, .cost-sample-list small { display: block; }
+.cost-sample-list a { overflow: hidden; color: var(--ink); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.cost-sample-list small { margin-top: 1px; color: var(--muted); font-size: 10px; }
+.cost-sample-list > div > b { color: var(--green-dark); font-size: 12px; }
+.cost-sample-list button { padding: 3px 5px; display: inline-flex; align-items: center; gap: 3px; border: 0; color: var(--green); background: transparent; cursor: pointer; font-size: 11px; }
 .financial-record-actions { display: flex; gap: 5px; }
 .financial-record-actions button { padding: 3px 5px; display: inline-flex; align-items: center; gap: 3px; border: 0; color: var(--green); background: transparent; cursor: pointer; font-size: 11px; }
 .financial-record-actions button.danger, .void-reason { color: var(--red); }
@@ -1245,6 +1259,8 @@ select { cursor: pointer; }
   .cost-batch { padding: 11px; }
   .cost-batch > header { flex-wrap: wrap; }
   .cost-batch-amount { text-align: left; }
+  .cost-sample-list > div { grid-template-columns: minmax(0, 1fr) auto; }
+  .cost-sample-list button { grid-column: 1 / -1; justify-self: start; padding-left: 0; }
   .financial-record-actions { margin-left: auto; }
   .return-list { padding-left: 7px; }
   .return-card > header { align-items: flex-start; }
@@ -1295,6 +1311,8 @@ select { cursor: pointer; }
   .image-large { width: 100%; height: 250px; }
   .product-meta-grid, .sample-identity-copy dl { grid-template-columns: 1fr; }
   .sample-focus-grid { grid-template-columns: 1fr; }
+  .sample-cost-card { align-items: flex-start; flex-wrap: wrap; }
+  .sample-cost-actions { width: 100%; padding-left: 56px; flex-wrap: wrap; }
   .barcode-card { text-align: center; }
   .barcode-card .eyebrow { display: none; }
   .barcode-card img { max-width: 310px; }

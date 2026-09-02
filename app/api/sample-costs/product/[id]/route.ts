@@ -28,7 +28,7 @@ export async function GET(_: Request, context: { params: Promise<{ id: string }>
       SELECT b.*, u.name AS created_by_name,
              coalesce(json_agg(json_build_object(
                'id', s.id, 'code', s.code, 'spec', s.spec, 'status', s.status,
-               'arrivedAt', s.arrived_at, 'archived', s.archived
+               'arrivedAt', s.arrived_at, 'archived', s.archived, 'sampleAmount', i.sample_amount
              ) ORDER BY s.code) FILTER (WHERE s.id IS NOT NULL), '[]') AS samples
       FROM sample_cost_batches b
       LEFT JOIN users u ON u.id = b.created_by

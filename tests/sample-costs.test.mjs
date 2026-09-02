@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import sharp from "sharp";
+import { allocateSampleAmounts } from "../lib/sample-cost-db.ts";
 import { arrivalCostSchema, refundRecordSchema, removeSavedProofs, returnRecordSchema, safeProofPath, saveProofFiles } from "../lib/sample-costs.ts";
 
 test("采样成本表单区分免费与付费并校验关键金额", () => {
@@ -18,6 +19,13 @@ test("采样成本表单区分免费与付费并校验关键金额", () => {
     returnedAt: "2026-09-03", returnShipping: 8, expectedRefund: 50, noRefund: true,
   }), /无需退款时预计退款金额必须为 0/);
   assert.throws(() => safeProofPath("../outside.webp"), /凭证路径不正确/);
+});
+
+test("批次样品金额按分精确分摊并将尾差计入最后一件", () => {
+  assert.deepEqual(allocateSampleAmounts(100, 3), [33.33, 33.33, 33.34]);
+  assert.deepEqual(allocateSampleAmounts(50, 2), [25, 25]);
+  assert.deepEqual(allocateSampleAmounts(0, 2), [0, 0]);
+  assert.throws(() => allocateSampleAmounts(-1, 2), /不能小于 0/);
 });
 
 test("采样凭证压缩为清晰 WebP 并生成小尺寸预览", async () => {
@@ -48,8 +56,16 @@ test("采样成本迁移约束一件样品只能属于一个有效采样批次�
   await database.exec(migration);
   const productId = "00000000-0000-4000-8000-000000000001";
   const sampleId = "00000000-0000-4000-8000-000000000002";
+  const allocatedSampleIds = [
+    "00000000-0000-4000-8000-000000000003",
+    "00000000-0000-4000-8000-000000000004",
+    "00000000-0000-4000-8000-000000000005",
+  ];
   await database.query("INSERT INTO products(id) VALUES($1)", [productId]);
   await database.query("INSERT INTO samples(id, product_id) VALUES($1, $2)", [sampleId, productId]);
+  for (const allocatedSampleId of allocatedSampleIds) {
+    await database.query("INSERT INTO samples(id, product_id) VALUES($1, $2)", [allocatedSampleId, productId]);
+  }
   await assert.rejects(database.query(`
     INSERT INTO sample_cost_batches(product_id, sampled_at, channel, sample_amount, purchase_shipping)
     VALUES($1, '2026-09-02', 'taobao', 0, 0)
@@ -74,5 +90,20 @@ test("采样成本迁移约束一件样品只能属于一个有效采样批次�
     VALUES($1, $2, '2026-09-05', 0, 50) RETURNING id
   `, [productId, first.rows[0].id]);
   await assert.rejects(database.query("INSERT INTO sample_return_items(return_id, sample_id) VALUES($1, $2)", [anotherReturn.rows[0].id, sampleId]));
+  const allocatedBatch = await database.query(`
+    INSERT INTO sample_cost_batches(product_id, sampled_at, channel, sample_amount, purchase_shipping)
+    VALUES($1, '2026-09-06', 'taobao', 100, 0) RETURNING id
+  `, [productId]);
+  for (const allocatedSampleId of allocatedSampleIds) {
+    await database.query("INSERT INTO sample_cost_items(cost_batch_id, sample_id) VALUES($1, $2)", [allocatedBatch.rows[0].id, allocatedSampleId]);
+  }
+  const itemAmountMigration = await readFile(new URL("../migrations/039_sample_item_amounts.sql", import.meta.url), "utf8");
+  await database.exec(itemAmountMigration);
+  const allocatedItems = await database.query(`
+    SELECT sample_id, sample_amount::text AS sample_amount
+    FROM sample_cost_items WHERE cost_batch_id = $1 ORDER BY sample_id
+  `, [allocatedBatch.rows[0].id]);
+  assert.deepEqual(allocatedItems.rows.map((row) => row.sample_amount), ["33.33", "33.33", "33.34"]);
+  assert.equal(allocatedItems.rows.reduce((sum, row) => sum + Number(row.sample_amount), 0), 100);
   await database.close();
 });

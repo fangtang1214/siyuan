@@ -16,6 +16,7 @@ export type CostSample = {
   arrivedAt: string;
   archived?: boolean;
   hasActiveReturn?: boolean;
+  sampleAmount?: string | number;
 };
 
 export type RefundRow = {
@@ -108,4 +109,3 @@ export type CostListRow = {
   netCost: string;
   latestSampledAt?: string;
 };
-
